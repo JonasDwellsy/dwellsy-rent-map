@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>US Rent Choropleth Map</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 32px 36px 28px;
+      max-width: 960px;
+      width: 100%;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.18);
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: #1a1a2e;
+      line-height: 1.3;
+      transition: opacity 0.25s ease;
+    }
+
+    .subtitle {
+      font-size: 0.88rem;
+      color: #888;
+      margin-top: 4px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
+
+    /* Toggle UI */
+    .toggles {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .toggle-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .pill {
+      padding: 7px 20px;
+      border-radius: 999px;
+      border: 2px solid #667eea;
+      background: #fff;
+      color: #667eea;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s, opacity 0.25s, transform 0.2s;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .pill:hover:not(.active):not(.hidden) {
+      background: #f0f0ff;
+    }
+
+    .pill.active {
+      background: #667eea;
+      color: #fff;
+    }
+
+    .pill.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.85);
+    }
+
+    /* Map & Legend */
+    .map-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+    #map-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .state-path {
+      stroke: #fff;
+      stroke-width: 0.5px;
+      transition: fill 0.4s ease;
+    }
+
+    .state-path:hover {
+      stroke: #333;
+      stroke-width: 1.2px;
+      cursor: pointer;
+    }
+
+    /* Tooltip */
+    .tooltip {
+      position: fixed;
+      background: rgba(26, 26, 46, 0.92);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 100;
+      white-space: nowrap;
+    }
+
+    .tooltip strong {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 2px;
+    }
+
+    /* Legend */
+    .legend {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .legend-bar {
+      width: 240px;
+      height: 12px;
+      border-radius: 6px;
+      background: linear-gradient(to right, #1a9641, #a6d96a, #ffffbf, #fdae61, #d7191c);
+      flex-shrink: 0;
+    }
+
+    .legend-label {
+      font-size: 0.78rem;
+      color: #555;
+      font-weight: 600;
+      transition: opacity 0.25s;
+    }
+
+    /* Source */
+    .source {
+      text-align: center;
+      margin-top: 14px;
+      font-size: 0.75rem;
+      color: #aaa;
+    }
+
+    .source a {
+      color: #667eea;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .source a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header">
+    <div class="title" id="map-title">3-Bedroom Single-Family Rental Homes, Median Rent by State</div>
+    <div class="subtitle">January 2026</div>
+  </div>
+
+  <!-- Toggle UI -->
+  <div class="toggles">
+    <div class="toggle-row" id="type-row">
+      <button class="pill" data-type="Apartment">Apartments</button>
+      <button class="pill active" data-type="House">Single-Family Homes</button>
+    </div>
+    <div class="toggle-row" id="bed-row">
+      <button class="pill hidden" data-bed="0">Studio</button>
+      <button class="pill hidden" data-bed="1">1 Bed</button>
+      <button class="pill" data-bed="2">2 Bed</button>
+      <button class="pill active" data-bed="3">3 Bed</button>
+      <button class="pill" data-bed="4">4 Bed</button>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div class="map-wrap">
+    <svg id="map-svg" viewBox="0 0 960 600"></svg>
+    <div class="tooltip" id="tooltip"></div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <span class="legend-label" id="legend-min"></span>
+    <div class="legend-bar"></div>
+    <span class="legend-label" id="legend-max"></span>
+  </div>
+
+  <!-- Source -->
+  <div class="source">
+    Source: <a href="https://dwellsy.com" target="_blank" rel="noopener">Dwellsy IQ</a>
+  </div>
+</div>
+
+<script>
+// ── Data ──────────────────────────────────────────────────────────────────────
+const allData = {
+  "Apartment_0": { Alaska: 1029.83, Alabama: 904.44, Arkansas: 798.76, Arizona: 898.81, California: 1780.74, Colorado: 1134.41, Connecticut: 1391.25, "District of Columbia": 1707.74, Delaware: 1106.57, Florida: 1273.66, Georgia: 1327.04, Hawaii: 1660.32, Iowa: 840.39, Idaho: 1173.87, Illinois: 1336.77, Indiana: 838.59, Kansas: 824.96, Kentucky: 823.08, Louisiana: 835.10, Massachusetts: 2120.62, Maryland: 1415.89, Maine: 1351.82, Michigan: 984.27, Minnesota: 1012.22, Missouri: 755.17, Mississippi: 1213.42, Montana: 967.15, "North Carolina": 1062.41, "North Dakota": 910.91, Nebraska: 859.69, "New Hampshire": 1424.39, "New Jersey": 1950.21, "New Mexico": 833.91, Nevada: 933.19, "New York": 3442.28, Ohio: 963.36, Oklahoma: 723.42, Oregon: 1153.94, Pennsylvania: 1066.07, "Rhode Island": 1731.80, "South Carolina": 1102.60, "South Dakota": 870.92, Tennessee: 1003.92, Texas: 891.74, Utah: 1152.48, Virginia: 1609.02, Vermont: 1538.82, Washington: 1298.07, Wisconsin: 1067.83, "West Virginia": 810.30, Wyoming: 727.29 },
+  "Apartment_1": { Alaska: 1275.26, Alabama: 935.39, Arkansas: 835.07, Arizona: 1127.44, California: 2161.48, Colorado: 1431.47, Connecticut: 1760.71, "District of Columbia": 2202.07, Delaware: 1413.69, Florida: 1430.03, Georgia: 1340.81, Hawaii: 2038.69, Iowa: 875.67, Idaho: 1281.25, Illinois: 1534.19, Indiana: 958.78, Kansas: 924.93, Kentucky: 897.00, Louisiana: 971.21, Massachusetts: 2546.06, Maryland: 1587.59, Maine: 1424.01, Michigan: 1028.29, Minnesota: 1208.36, Missouri: 864.23, Mississippi: 887.22, Montana: 1265.22, "North Carolina": 1112.26, "North Dakota": 1012.69, Nebraska: 985.04, "New Hampshire": 1671.19, "New Jersey": 2060.29, "New Mexico": 1017.15, Nevada: 1117.17, "New York": 2143.73, Ohio: 903.12, Oklahoma: 840.69, Oregon: 1384.92, Pennsylvania: 1211.80, "Rhode Island": 1535.52, "South Carolina": 1158.60, "South Dakota": 949.39, Tennessee: 1083.02, Texas: 1057.21, Utah: 1321.68, Virginia: 1644.56, Vermont: 1757.05, Washington: 1658.36, Wisconsin: 1175.71, "West Virginia": 833.18, Wyoming: 883.19 },
+  "Apartment_2": { Alaska: 1573.72, Alabama: 1041.68, Arkansas: 909.30, Arizona: 1397.64, California: 2565.20, Colorado: 1746.49, Connecticut: 2272.90, "District of Columbia": 3081.19, Delaware: 1695.24, Florida: 1657.90, Georgia: 1375.11, Hawaii: 2669.73, Iowa: 1007.09, Idaho: 1343.11, Illinois: 1658.17, Indiana: 1178.64, Kansas: 1118.90, Kentucky: 1120.29, Louisiana: 1068.23, Massachusetts: 2814.70, Maryland: 1809.70, Maine: 1705.26, Michigan: 1246.91, Minnesota: 1466.61, Missouri: 1014.22, Mississippi: 1105.07, Montana: 1543.00, "North Carolina": 1263.96, "North Dakota": 1135.16, Nebraska: 1207.45, "New Hampshire": 1890.91, "New Jersey": 2583.71, "New Mexico": 1213.71, Nevada: 1351.20, "New York": 1813.82, Ohio: 1109.90, Oklahoma: 991.10, Oregon: 1609.08, Pennsylvania: 1443.89, "Rhode Island": 1765.71, "South Carolina": 1301.34, "South Dakota": 1138.02, Tennessee: 1280.82, Texas: 1304.09, Utah: 1531.19, Virginia: 1746.51, Vermont: 2097.08, Washington: 1850.18, Wisconsin: 1323.56, "West Virginia": 964.74, Wyoming: 1035.94 },
+  "House_2": { Alaska: 2001.17, Alabama: 1107.31, Arkansas: 1118.50, Arizona: 1726.54, California: 2614.89, Colorado: 1836.25, Connecticut: 2126.68, "District of Columbia": 2947.11, Delaware: 1747.45, Florida: 1708.76, Georgia: 1552.81, Hawaii: 2784.23, Iowa: 1048.20, Idaho: 1456.85, Illinois: 1219.59, Indiana: 1100.41, Kansas: 931.63, Kentucky: 1156.79, Louisiana: 1081.64, Massachusetts: 2368.21, Maryland: 1722.37, Maine: 2003.54, Michigan: 1284.60, Minnesota: 1663.50, Missouri: 1188.17, Mississippi: 1209.96, Montana: 1501.67, "North Carolina": 1364.77, "North Dakota": 1986.32, Nebraska: 1410.64, "New Hampshire": 2154.60, "New Jersey": 2300.30, "New Mexico": 1606.96, Nevada: 1771.85, "New York": 2015.89, Ohio: 1155.61, Oklahoma: 1065.54, Oregon: 1709.13, Pennsylvania: 1361.64, "Rhode Island": 2086.33, "South Carolina": 1353.37, "South Dakota": 1383.67, Tennessee: 1328.74, Texas: 1343.41, Utah: 1578.64, Virginia: 1552.99, Vermont: 2554.06, Washington: 1993.09, Wisconsin: 1222.89, "West Virginia": 1031.65, Wyoming: 1345.23 },
+  "House_3": { Alaska: 2483.92, Alabama: 1372.09, Arkansas: 1523.62, Arizona: 1965.86, California: 2989.01, Colorado: 2390.22, Connecticut: 2554.58, "District of Columbia": 3644.22, Delaware: 2177.75, Florida: 2080.12, Georgia: 1807.72, Hawaii: 3747.19, Iowa: 1521.83, Idaho: 2073.47, Illinois: 1949.17, Indiana: 1593.42, Kansas: 1480.23, Kentucky: 1543.27, Louisiana: 1538.35, Massachusetts: 2993.50, Maryland: 2255.97, Maine: 2276.54, Michigan: 1464.96, Minnesota: 2159.43, Missouri: 1499.21, Mississippi: 1661.11, Montana: 2114.59, "North Carolina": 1808.24, "North Dakota": 1787.19, Nebraska: 1797.75, "New Hampshire": 2773.18, "New Jersey": 2705.47, "New Mexico": 1871.30, Nevada: 2062.35, "New York": 2086.83, Ohio: 1465.44, Oklahoma: 1496.64, Oregon: 2430.67, Pennsylvania: 1668.77, "Rhode Island": 2444.88, "South Carolina": 1855.48, "South Dakota": 1799.11, Tennessee: 1717.44, Texas: 1798.74, Utah: 2017.16, Virginia: 2119.75, Vermont: 2901.81, Washington: 2572.96, Wisconsin: 1643.90, "West Virginia": 1509.58, Wyoming: 1786.02 },
+  "House_4": { Alaska: 3120.27, Alabama: 1741.01, Arkansas: 1915.25, Arizona: 2178.61, California: 3479.21, Colorado: 2733.73, Connecticut: 2938.22, "District of Columbia": 4901.81, Delaware: 2658.90, Florida: 2370.81, Georgia: 2157.21, Hawaii: 4458.90, Iowa: 2048.97, Idaho: 2423.08, Illinois: 2419.15, Indiana: 1979.95, Kansas: 1845.62, Kentucky: 1912.72, Louisiana: 2154.92, Massachusetts: 3421.43, Maryland: 2844.62, Maine: 2526.99, Michigan: 1982.53, Minnesota: 2445.59, Missouri: 1874.21, Mississippi: 2049.78, Montana: 2595.48, "North Carolina": 2157.63, "North Dakota": 2331.59, Nebraska: 2149.03, "New Hampshire": 3578.59, "New Jersey": 3055.47, "New Mexico": 2190.99, Nevada: 2380.77, "New York": 2370.06, Ohio: 1960.40, Oklahoma: 1858.71, Oregon: 2884.58, Pennsylvania: 1933.04, "Rhode Island": 3101.79, "South Carolina": 2234.23, "South Dakota": 2120.44, Tennessee: 2148.46, Texas: 2089.31, Utah: 2349.70, Virginia: 2598.72, Vermont: 3578.50, Washington: 3045.65, Wisconsin: 1970.52, "West Virginia": 1853.97, Wyoming: 2155.90 }
+};
+
+const validBeds = {
+  Apartment: [0, 1, 2],
+  House: [2, 3, 4]
+};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let currentType = "House";
+let currentBed  = 3;
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function fmt(v) {
+  return "$" + Math.round(v).toLocaleString();
+}
+
+function getDataset() {
+  return allData[currentType + "_" + currentBed];
+}
+
+function getColor(value, sortedValues) {
+  if (value == null) return "#cccccc";
+  // Use percentile rank so color spread reflects data distribution,
+  // not raw value range — outliers get one color slot, not half the scale.
+  const rank = sortedValues.filter(v => v <= value).length - 1;
+  const t = sortedValues.length <= 1 ? 0 : rank / (sortedValues.length - 1);
+  // 5-stop green → yellow → red scale
+  const stops = [
+    [0,    [26,  150,  65]],
+    [0.25, [166, 217, 106]],
+    [0.5,  [255, 255, 191]],
+    [0.75, [253, 174,  97]],
+    [1,    [215,  25,  28]]
+  ];
+  let lower = stops[0], upper = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (t >= stops[i][0] && t <= stops[i + 1][0]) {
+      lower = stops[i];
+      upper = stops[i + 1];
+      break;
+    }
+  }
+  const range = upper[0] - lower[0];
+  const f = range === 0 ? 0 : (t - lower[0]) / range;
+  const r = Math.round(lower[1][0] + f * (upper[1][0] - lower[1][0]));
+  const g = Math.round(lower[1][1] + f * (upper[1][1] - lower[1][1]));
+  const b = Math.round(lower[1][2] + f * (upper[1][2] - lower[1][2]));
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+
+function getTitle() {
+  if (currentType === "Apartment") {
+    if (currentBed === 0) return "Studio Apartments, Median Rent by State";
+    if (currentBed === 1) return "1-Bedroom Apartments, Median Rent by State";
+    if (currentBed === 2) return "2-Bedroom Apartments, Median Rent by State";
+  } else {
+    if (currentBed === 2) return "2-Bedroom Single-Family Rental Homes, Median Rent by State";
+    if (currentBed === 3) return "3-Bedroom Single-Family Rental Homes, Median Rent by State";
+    if (currentBed === 4) return "4-Bedroom Single-Family Rental Homes, Median Rent by State";
+  }
+  return "Median Rent by State";
+}
+
+// ── Map Setup ─────────────────────────────────────────────────────────────────
+const svg = d3.select("#map-svg");
+const tooltip = document.getElementById("tooltip");
+let statesGroup;
+
+const projection = d3.geoAlbersUsa()
+  .scale(1280)
+  .translate([480, 300]);
+
+const path = d3.geoPath().projection(projection);
+
+d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(function(us) {
+  const states = topojson.feature(us, us.objects.states);
+
+  statesGroup = svg.append("g");
+
+  statesGroup.selectAll("path")
+    .data(states.features)
+    .enter()
+    .append("path")
+    .attr("class", "state-path")
+    .attr("d", path)
+    .attr("fill", "#cccccc")
+    .on("mousemove", function(event, d) {
+      const name  = d.properties.name;
+      const data  = getDataset();
+      const value = data[name];
+      tooltip.style.opacity = "1";
+      tooltip.style.left    = (event.clientX + 14) + "px";
+      tooltip.style.top     = (event.clientY - 44) + "px";
+      if (value != null) {
+        tooltip.innerHTML = "<strong>" + name + "</strong>" + fmt(value) + " / mo";
+      } else {
+        tooltip.innerHTML = "<strong>" + name + "</strong>No data";
+      }
+    })
+    .on("mouseleave", function() {
+      tooltip.style.opacity = "0";
+    });
+
+  updateMap();
+});
+
+// ── Update ────────────────────────────────────────────────────────────────────
+function updateMap() {
+  const data        = getDataset();
+  const values      = Object.values(data);
+  const sortedVals  = values.slice().sort((a, b) => a - b);
+  const minVal      = sortedVals[0];
+  const maxVal      = sortedVals[sortedVals.length - 1];
+
+  // Recolor states using percentile rank for even color distribution
+  if (statesGroup) {
+    statesGroup.selectAll("path")
+      .transition().duration(400)
+      .attr("fill", function(d) {
+        const name  = d.properties.name;
+        const value = data[name];
+        return getColor(value, sortedVals);
+      });
+  }
+
+  // Update title
+  document.getElementById("map-title").textContent = getTitle();
+
+  // Update legend labels
+  document.getElementById("legend-min").textContent = fmt(minVal);
+  document.getElementById("legend-max").textContent = fmt(maxVal);
+}
+
+function updateBedButtons() {
+  const valid = validBeds[currentType];
+  document.querySelectorAll("[data-bed]").forEach(function(btn) {
+    const bed = parseInt(btn.dataset.bed);
+    const isValid = valid.indexOf(bed) !== -1;
+    if (isValid) {
+      btn.classList.remove("hidden");
+    } else {
+      btn.classList.add("hidden");
+      btn.classList.remove("active");
+    }
+  });
+}
+
+function updateTypeButtons() {
+  document.querySelectorAll("[data-type]").forEach(function(btn) {
+    if (btn.dataset.type === currentType) {
+      btn.classList.add("active");
+    } else {
+      btn.classList.remove("active");
+    }
+  });
+}
+
+function updateBedActiveButton() {
+  document.querySelectorAll("[data-bed]").forEach(function(btn) {
+    if (parseInt(btn.dataset.bed) === currentBed) {
+      btn.classList.add("active");
+    } else {
+      btn.classList.remove("active");
+    }
+  });
+}
+
+// ── Event Listeners ───────────────────────────────────────────────────────────
+document.querySelectorAll("[data-type]").forEach(function(btn) {
+  btn.addEventListener("click", function() {
+    const newType = btn.dataset.type;
+    if (newType === currentType) return;
+    currentType = newType;
+
+    // Ensure bed is valid for new type
+    if (validBeds[currentType].indexOf(currentBed) === -1) {
+      const valid = validBeds[currentType];
+      currentBed = valid[Math.floor(valid.length / 2)];
+    }
+
+    updateTypeButtons();
+    updateBedButtons();
+    updateBedActiveButton();
+    updateMap();
+  });
+});
+
+document.querySelectorAll("[data-bed]").forEach(function(btn) {
+  btn.addEventListener("click", function() {
+    if (btn.classList.contains("hidden")) return;
+    const bed = parseInt(btn.dataset.bed);
+    if (bed === currentBed) return;
+    currentBed = bed;
+    updateBedActiveButton();
+    updateMap();
+  });
+});
+</script>
+</body>
+</html>
